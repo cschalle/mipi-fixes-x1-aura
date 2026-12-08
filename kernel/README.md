@@ -2,7 +2,9 @@
 
 Three fixes to `drivers/media/i2c/imx471.c`, against mainline. The driver is
 upstream as of v7.3; these apply cleanly to it and to the Fedora 7.2.8 package,
-whose copy is byte-identical.
+whose copy is byte-identical. Confirmed to still apply unmodified through
+Fedora's 7.3.6 kernel — upstream hasn't touched this file since — and running
+on hardware at that version.
 
     0001  Fix V4L2_SEL_TGT_CROP returning -EINVAL
     0002  Fix test pattern register width
