@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IMX471 / IPU7 &mdash; pipeline comparison</title>
+<meta name="description" content="Interactive side-by-side comparison of the three camera pipelines on the ThinkPad X1 Carbon Gen 14: GStreamer/icamerasrc hardware ISP, libcamera software ISP, and libcamera hardware ISP (in progress).">
+<style>
+  :root {
+    --bg:#fbfaf8; --panel:#fff; --ink:#1b1a18; --muted:#5f5b55;
+    --line:#e4e0d9; --accent:#9a4a1e; --good:#2f6b3c; --code:#f2efea;
+    --pending:#9a7b1e;
+    --hw:#2f6b3c; --sw:#9a4a1e;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg:#17161a; --panel:#1f1e23; --ink:#eceaf0; --muted:#a29eaa;
+      --line:#34323a; --accent:#e08a56; --good:#79c08a; --code:#26252b;
+      --pending:#e0c156; --hw:#79c08a; --sw:#e08a56;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg:#17161a; --panel:#1f1e23; --ink:#eceaf0; --muted:#a29eaa;
+    --line:#34323a; --accent:#e08a56; --good:#79c08a; --code:#26252b;
+    --pending:#e0c156; --hw:#79c08a; --sw:#e08a56;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; background:var(--bg); color:var(--ink);
+    font:16px/1.65 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 16px; }
+  header { padding:64px 0 40px; border-bottom:1px solid var(--line); }
+  h1 { font-size:clamp(28px,5vw,44px); line-height:1.15; margin:0 0 12px; letter-spacing:-.02em; }
+  .sub { color:var(--muted); font-size:clamp(16px,2.2vw,19px); max-width:74ch; margin:0 0 14px; }
+  .tag { display:inline-block; font-size:13px; letter-spacing:.08em; text-transform:uppercase;
+         color:var(--accent); font-weight:600; margin-bottom:14px; }
+  h2 { font-size:clamp(21px,3vw,28px); margin:56px 0 14px; letter-spacing:-.01em; }
+  h3 { font-size:17px; margin:0 0 8px; }
+  p { margin:0 0 14px; max-width:74ch; }
+  a { color:var(--accent); }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font-size:.9em;
+         font-family:ui-monospace,SFMono-Regular,Menlo,monospace; }
+  ul { max-width:74ch; padding-left:20px; }
+  li { margin-bottom:7px; }
+
+  .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:.85em;
+          font-weight:600; background:var(--code); }
+  .pill.hw { color:var(--hw); }
+  .pill.sw { color:var(--sw); }
+  .pill.pending { color:var(--pending); }
+
+  .nav-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
+  .btn { display:inline-flex; align-items:center; gap:6px; background:var(--accent); color:#fff;
+         text-decoration:none; padding:9px 16px; border-radius:7px; font-weight:600; font-size:15px; }
+  .btn.ghost { background:transparent; color:var(--ink); border:1px solid var(--line); }
+
+  .cards { display:grid; gap:14px; grid-template-columns:repeat(auto-fit,minmax(200px,1fr));
+           margin:28px 0; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px;
+          padding:16px 18px; }
+  .card .k { font-size:13px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em;
+             font-weight:600; margin-bottom:4px; }
+  .card .v { font-size:22px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .card.doc { padding:18px 20px; }
+  .card.doc h3 { margin-top:0; }
+
+  .note { border-left:3px solid var(--accent); background:var(--code); border-radius:0 8px 8px 0;
+          padding:12px 16px; margin:16px 0; font-size:15px; max-width:74ch; }
+  .note b { color:var(--ink); }
+
+  /* --- comparison widget --- */
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden;
+         margin-bottom:14px; }
+  .seg button { appearance:none; border:0; background:var(--panel); color:var(--ink);
+                padding:7px 14px; font-size:14px; font-weight:600; cursor:pointer;
+                border-right:1px solid var(--line); }
+  .seg button:last-child { border-right:0; }
+  .seg button[aria-pressed="true"] { background:var(--accent); color:#fff; }
+
+  .viewer { position:relative; border-radius:10px; overflow:hidden; border:1px solid var(--line);
+            background:#000; user-select:none; touch-action:none; }
+  .viewer img { display:block; width:100%; height:auto; }
+  .viewer .layer { position:absolute; inset:0; }
+  .viewer .layer img { width:100%; height:100%; object-fit:cover; }
+  .vlabel { position:absolute; top:10px; padding:3px 10px; border-radius:99px; font-size:12px;
+            font-weight:700; letter-spacing:.03em; text-transform:uppercase; color:#fff;
+            background:rgba(0,0,0,.55); pointer-events:none; }
+  .vlabel.left { left:10px; }
+  .vlabel.right { right:10px; }
+
+  .handle { position:absolute; top:0; bottom:0; width:0; cursor:ew-resize; }
+  .handle::before { content:""; position:absolute; top:0; bottom:0; left:-1px; width:2px;
+                     background:#fff; box-shadow:0 0 0 1px rgba(0,0,0,.35); }
+  .handle .grip { position:absolute; top:50%; left:0; transform:translate(-50%,-50%);
+                  width:36px; height:36px; border-radius:50%; background:#fff;
+                  box-shadow:0 1px 4px rgba(0,0,0,.4); display:flex; align-items:center;
+                  justify-content:center; font-size:14px; color:#333; }
+
+  .sidebyside { display:grid; grid-template-columns:1fr 1fr; gap:2px; }
+  @media (max-width:760px) { .sidebyside { grid-template-columns:1fr; } }
+  .sidebyside figure { margin:0; position:relative; }
+  .sidebyside img { width:100%; height:auto; display:block; }
+
+  [hidden] { display:none !important; }
+
+  .trio { display:grid; gap:18px; grid-template-columns:1fr; margin:22px 0; }
+  @media (min-width:900px) { .trio { grid-template-columns:repeat(3,1fr); } }
+  .trio figure { margin:0; }
+  .trio .lbl { font-size:12.5px; font-weight:600; letter-spacing:.03em; text-transform:uppercase;
+               color:var(--muted); margin-bottom:6px; }
+  .trio .lbl.hw { color:var(--hw); }
+  .trio .lbl.sw { color:var(--sw); }
+  .trio .lbl.pending { color:var(--pending); }
+  .trio figcaption { font-size:13px; color:var(--muted); margin-top:8px; }
+  .trio img { width:100%; height:auto; display:block; border-radius:8px; border:1px solid var(--line); }
+  .placeholder { aspect-ratio:16/9; border:1px dashed var(--line); border-radius:8px;
+                 display:flex; align-items:center; justify-content:center; text-align:center;
+                 color:var(--muted); font-size:14px; padding:20px; background:var(--panel); }
+
+  footer { margin:72px 0 48px; padding-top:24px; border-top:1px solid var(--line);
+           color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="tag">ThinkPad X1 Carbon Gen 14 &middot; Aura Edition</div>
+  <h1>Three camera pipelines, side by side</h1>
+  <p class="sub">The same Sony <span class="pill">IMX471</span> sensor behind the Intel
+  <span class="pill">IPU7</span>, driven three different ways: <span class="pill hw">GStreamer
+  hardware ISP</span>, <span class="pill sw">libcamera software ISP</span>, and
+  <span class="pill pending">libcamera hardware ISP</span> &mdash; the last still in progress.
+  This page is updated as that work lands.</p>
+  <div class="nav-row">
+    <a class="btn ghost" href="../">&larr; Project overview</a>
+    <a class="btn ghost" href="https://github.com/cschalle/mipi-fixes-x1-aura">mipi-fixes-x1-aura</a>
+    <a class="btn ghost" href="https://github.com/cschalle/ipu7-camera-hal">ipu7-camera-hal fork</a>
+  </div>
+</header>
+
+<div class="cards">
+  <div class="card"><div class="k">Pipelines compared</div><div class="v">3</div></div>
+  <div class="card"><div class="k">Real captures so far</div><div class="v">2 / 3</div></div>
+  <div class="card"><div class="k">Same session</div><div class="v">yes</div></div>
+  <div class="card"><div class="k">Last updated</div><div class="v">2026-12-18</div></div>
+</div>
+
+<h2>Whole frame: hardware ISP vs. software ISP</h2>
+<p class="note">Both captured minutes apart in the same room, same lighting, same clothing
+&mdash; not archival screenshots from different days. <b>Left</b> is the IPU7's real hardware
+ISP via GStreamer/<code>icamerasrc</code>; <b>right</b> is libcamera's software ISP, the
+pipeline actually driving video calls today.</p>
+
+<div class="seg" role="group" aria-label="Comparison mode">
+  <button data-mode="wipe" aria-pressed="true">Wipe</button>
+  <button data-mode="side" aria-pressed="false">Side by side</button>
+  <button data-mode="blink" aria-pressed="false">Blink</button>
+</div>
+
+<div id="wipeView" class="viewer" style="max-width:960px">
+  <img id="wipeBase" src="images/libcamera-swisp.jpg" alt="libcamera software ISP capture">
+  <div class="layer" id="wipeTopWrap">
+    <img id="wipeTop" src="images/gstreamer-hwisp.jpg" alt="GStreamer hardware ISP capture">
+  </div>
+  <div class="handle" id="handle" role="slider" aria-label="Reveal hardware ISP vs software ISP"
+       aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" tabindex="0">
+    <div class="grip">&harr;</div>
+  </div>
+  <div class="vlabel left">Hardware ISP</div>
+  <div class="vlabel right">Software ISP</div>
+</div>
+
+<div id="sideView" class="sidebyside" style="max-width:960px" hidden>
+  <figure>
+    <img src="images/gstreamer-hwisp.jpg" alt="GStreamer hardware ISP capture">
+    <div class="vlabel left">Hardware ISP</div>
+  </figure>
+  <figure>
+    <img src="images/libcamera-swisp.jpg" alt="libcamera software ISP capture">
+    <div class="vlabel left">Software ISP</div>
+  </figure>
+</div>
+
+<div id="blinkView" class="viewer" style="max-width:960px" hidden tabindex="0" role="button"
+     aria-label="Click or press space to toggle between hardware and software ISP">
+  <img id="blinkBase" src="images/libcamera-swisp.jpg" alt="libcamera software ISP capture">
+  <div class="layer" id="blinkTopWrap">
+    <img src="images/gstreamer-hwisp.jpg" alt="GStreamer hardware ISP capture">
+  </div>
+  <div class="vlabel left" id="blinkLabel">Hardware ISP &middot; click to blink</div>
+</div>
+
+<h2>All three, at a glance</h2>
+<div class="trio">
+  <figure>
+    <div class="lbl hw">GStreamer / icamerasrc</div>
+    <img src="images/gstreamer-hwisp.jpg" alt="GStreamer icamerasrc output, processed by the IPU7 hardware ISP">
+    <figcaption>IMX471 &rarr; IPU7 hardware ISP (PSYS) &rarr; <code>icamerasrc</code> &rarr;
+    GStreamer. Intel's own camhal stack, driving the real hardware ISP in-process; 3A
+    convergence done by the HAL's own AIQ engine.</figcaption>
+  </figure>
+  <figure>
+    <div class="lbl sw">libcamera, software ISP</div>
+    <img src="images/libcamera-swisp.jpg" alt="libcamera software ISP output via the simple pipeline handler">
+    <figcaption>IMX471 raw Bayer &rarr; libcamera's <code>simple</code> pipeline handler &rarr;
+    software ISP on CPU/GPU. The pipeline in use for video calls today, with the lens-shading
+    and AWB fixes from the <a href="../">project page</a> applied.</figcaption>
+  </figure>
+  <figure>
+    <div class="lbl pending">libcamera, hardware ISP</div>
+    <div class="placeholder">No image yet.<br><code>PipelineHandlerIPU7</code> enumerates and
+    configures the real camera, but capture needs the out-of-process <code>ipa_ipu7</code> IPA
+    module, not built yet.</div>
+    <figcaption>IMX471 &rarr; IPU7 hardware ISP (PSYS) &rarr; libcamera's own
+    <code>PipelineHandlerIPU7</code>. Goal: hardware-ISP quality without GStreamer in the
+    loop.</figcaption>
+  </figure>
+</div>
+
+<h2>What each pipeline is</h2>
+
+<div class="card doc">
+  <h3>GStreamer / icamerasrc <span style="color:var(--muted);font-weight:400">&mdash; hardware ISP</span></h3>
+  <p>Intel's <code>camhal</code> HAL, exposed to GStreamer via <code>icamerasrc</code>. The
+  hardware ISP does the debayer, lens shading, AWB and 3A convergence, all in-process via the
+  HAL's own AIQ engine &mdash; no separate IPA process involved. Requires the regenerated
+  static-graph binary and the <code>intel-ipu7-psys</code> udev permissions described below,
+  both now packaged.</p>
+</div>
+
+<div class="card doc">
+  <h3>libcamera, software ISP <span style="color:var(--muted);font-weight:400">&mdash; what PipeWire uses today</span></h3>
+  <p>The IPU7 kernel driver is input-system only on this platform &mdash; it never touches the
+  hardware ISP in this configuration &mdash; so libcamera's <code>simple</code> pipeline handler
+  does everything in software: debayer, lens shading correction, auto white balance, colour
+  matrix. The <a href="../">project page</a> covers the five defects found and fixed in this
+  path in detail.</p>
+</div>
+
+<div class="card doc">
+  <h3>libcamera, hardware ISP <span style="color:var(--muted);font-weight:400">&mdash; in progress</span></h3>
+  <p>A <code>PipelineHandlerIPU7</code>, ported from Intel's own (unmerged) libcamera
+  integration, linked against the same fixed HAL code as the GStreamer path above. As of
+  2026-12-18 it registers the real camera and validates stream configuration against actual
+  hardware for the first time &mdash; <code>cam --list</code> and <code>configure()</code> both
+  succeed. Actual capture still needs the separate, out-of-process <code>ipa_ipu7</code> IPA
+  module; without it, <code>cam --capture</code> currently segfaults
+  (<code>sIPAClient is nullptr</code>) rather than producing a frame. That's the next phase of
+  work, tracked in the fork linked below.</p>
+</div>
+
+<h2>What it took to get the hardware-ISP path running at all</h2>
+<p>Three separate blockers, none specific to libcamera vs. GStreamer &mdash; all three apply to
+<em>any</em> userspace consumer of the real hardware ISP on this platform, which is why fixing
+them for the GStreamer path also unblocked the libcamera one:</p>
+<ul>
+  <li><strong>Stale static graph binary.</strong> The shipped
+  <code>IMX471_BBG803N3.IPU75XA.bin</code> failed <code>StaticGraphReader::Init()</code>'s hash
+  check against current autogen code. Intel's regenerated blob (git tag
+  <code>20261123_1804</code> in <code>intel/ipu7-camera-hal</code>) fixes the hash and uses a
+  graph ID already covered by the existing scheduler policy.</li>
+  <li><strong>Missing udev permissions.</strong> <code>/dev/ipu7-psys0</code> is on a custom
+  kernel subsystem (<code>intel-ipu7-psys</code>) that the distro's default rules never cover,
+  so only root could open it. Fixed with a rule carrying the <code>uaccess</code> tag, now
+  bundled into the HAL's own RPM packaging.</li>
+  <li><strong><code>SensorHwCtrl::setFrameRate()</code> null-deref.</strong> Hard-required a
+  CRL-module-only subdevice that plain single-subdevice sensors like the IMX471 never populate,
+  aborting capture on every frame tick. Fixed with a guard for non-CRL sensors.</li>
+</ul>
+
+<footer>
+  <p><b>How this was made.</b> Both real captures taken 2026-12-18, same room, same lighting:
+  the GStreamer/hardware-ISP frame via <code>gst-launch-1.0 icamerasrc</code> after
+  auto-exposure convergence, the libcamera/software-ISP frame via <code>cam --capture</code>
+  against the system's installed <code>libcamera-0.7.2-6.lsc5</code> (the lens-shading and AWB
+  patches from the project page applied). No crop, rotation or color grading applied to either
+  beyond resizing for the web.</p>
+  <p><b>Where to go next.</b>
+  <a href="../">Project overview</a> &middot;
+  <a href="https://github.com/cschalle/mipi-fixes-x1-aura">mipi-fixes-x1-aura</a> &middot;
+  <a href="https://github.com/cschalle/ipu7-camera-hal">ipu7-camera-hal fork</a></p>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  var viewer = document.getElementById('wipeView');
+  var topWrap = document.getElementById('wipeTopWrap');
+  var handle = document.getElementById('handle');
+  var pos = 50;
+
+  function setPos(p) {
+    pos = Math.max(0, Math.min(100, p));
+    topWrap.style.clipPath = 'inset(0 ' + (100 - pos) + '% 0 0)';
+    handle.style.left = pos + '%';
+    handle.setAttribute('aria-valuenow', Math.round(pos));
+  }
+  setPos(50);
+
+  function posFromEvent(e) {
+    var rect = viewer.getBoundingClientRect();
+    var x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+    return (x / rect.width) * 100;
+  }
+
+  var dragging = false;
+  handle.addEventListener('pointerdown', function (e) { dragging = true; handle.setPointerCapture(e.pointerId); });
+  handle.addEventListener('pointerup', function () { dragging = false; });
+  handle.addEventListener('pointermove', function (e) { if (dragging) setPos(posFromEvent(e)); });
+  viewer.addEventListener('pointerdown', function (e) {
+    if (e.target === handle || handle.contains(e.target)) return;
+    setPos(posFromEvent(e));
+  });
+  handle.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') { setPos(pos - 5); e.preventDefault(); }
+    if (e.key === 'ArrowRight') { setPos(pos + 5); e.preventDefault(); }
+  });
+
+  var wipeView = document.getElementById('wipeView');
+  var sideView = document.getElementById('sideView');
+  var blinkView = document.getElementById('blinkView');
+  var seg = document.querySelector('.seg');
+
+  seg.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    seg.querySelectorAll('button').forEach(function (b) { b.setAttribute('aria-pressed', 'false'); });
+    btn.setAttribute('aria-pressed', 'true');
+    var mode = btn.dataset.mode;
+    wipeView.hidden = mode !== 'wipe';
+    sideView.hidden = mode !== 'side';
+    blinkView.hidden = mode !== 'blink';
+  });
+
+  var blinkTopWrap = document.getElementById('blinkTopWrap');
+  var blinkLabel = document.getElementById('blinkLabel');
+  var blinkOn = true;
+  function toggleBlink() {
+    blinkOn = !blinkOn;
+    blinkTopWrap.style.visibility = blinkOn ? 'visible' : 'hidden';
+    blinkLabel.textContent = (blinkOn ? 'Hardware ISP' : 'Software ISP') + ' · click to blink';
+  }
+  blinkView.addEventListener('click', toggleBlink);
+  blinkView.addEventListener('keydown', function (e) {
+    if (e.key === ' ') { toggleBlink(); e.preventDefault(); }
+  });
+})();
+</script>
+</body>
+</html>
