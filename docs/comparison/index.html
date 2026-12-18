@@ -4,26 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>IMX471 / IPU7 &mdash; pipeline comparison</title>
-<meta name="description" content="Interactive side-by-side comparison of the three camera pipelines on the ThinkPad X1 Carbon Gen 14: GStreamer/icamerasrc hardware ISP, libcamera software ISP, and libcamera hardware ISP (in progress).">
+<meta name="description" content="Interactive side-by-side comparison of the three camera pipelines on the ThinkPad X1 Carbon Gen 14: GStreamer/icamerasrc hardware ISP, libcamera software ISP, and libcamera hardware ISP via PipelineHandlerIPU7.">
 <style>
   :root {
     --bg:#fbfaf8; --panel:#fff; --ink:#1b1a18; --muted:#5f5b55;
     --line:#e4e0d9; --accent:#9a4a1e; --good:#2f6b3c; --code:#f2efea;
     --pending:#9a7b1e;
-    --hw:#2f6b3c; --sw:#9a4a1e;
+    --hw:#2f6b3c; --sw:#9a4a1e; --hwlc:#2a5f8a;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg:#17161a; --panel:#1f1e23; --ink:#eceaf0; --muted:#a29eaa;
       --line:#34323a; --accent:#e08a56; --good:#79c08a; --code:#26252b;
-      --pending:#e0c156; --hw:#79c08a; --sw:#e08a56;
+      --pending:#e0c156; --hw:#79c08a; --sw:#e08a56; --hwlc:#7ab8e0;
     }
   }
   :root[data-theme="dark"] {
     --bg:#17161a; --panel:#1f1e23; --ink:#eceaf0; --muted:#a29eaa;
     --line:#34323a; --accent:#e08a56; --good:#79c08a; --code:#26252b;
-    --pending:#e0c156; --hw:#79c08a; --sw:#e08a56;
+    --pending:#e0c156; --hw:#79c08a; --sw:#e08a56; --hwlc:#7ab8e0;
   }
   * { box-sizing:border-box; }
   body {
@@ -50,6 +50,7 @@
           font-weight:600; background:var(--code); }
   .pill.hw { color:var(--hw); }
   .pill.sw { color:var(--sw); }
+  .pill.hwlc { color:var(--hwlc); }
   .pill.pending { color:var(--pending); }
 
   .nav-row { display:flex; flex-wrap:wrap; gap:8px; margin-top:18px; }
@@ -113,6 +114,7 @@
                color:var(--muted); margin-bottom:6px; }
   .trio .lbl.hw { color:var(--hw); }
   .trio .lbl.sw { color:var(--sw); }
+  .trio .lbl.hwlc { color:var(--hwlc); }
   .trio .lbl.pending { color:var(--pending); }
   .trio figcaption { font-size:13px; color:var(--muted); margin-top:8px; }
   .trio img { width:100%; height:auto; display:block; border-radius:8px; border:1px solid var(--line); }
@@ -133,8 +135,8 @@
   <p class="sub">The same Sony <span class="pill">IMX471</span> sensor behind the Intel
   <span class="pill">IPU7</span>, driven three different ways: <span class="pill hw">GStreamer
   hardware ISP</span>, <span class="pill sw">libcamera software ISP</span>, and
-  <span class="pill pending">libcamera hardware ISP</span> &mdash; the last still in progress.
-  This page is updated as that work lands.</p>
+  <span class="pill hwlc">libcamera hardware ISP</span> &mdash; all three now producing real
+  captures, in the same session.</p>
   <div class="nav-row">
     <a class="btn ghost" href="../">&larr; Project overview</a>
     <a class="btn ghost" href="https://github.com/cschalle/mipi-fixes-x1-aura">mipi-fixes-x1-aura</a>
@@ -144,7 +146,7 @@
 
 <div class="cards">
   <div class="card"><div class="k">Pipelines compared</div><div class="v">3</div></div>
-  <div class="card"><div class="k">Real captures so far</div><div class="v">2 / 3</div></div>
+  <div class="card"><div class="k">Real captures so far</div><div class="v">3 / 3</div></div>
   <div class="card"><div class="k">Same session</div><div class="v">yes</div></div>
   <div class="card"><div class="k">Last updated</div><div class="v">2026-12-18</div></div>
 </div>
@@ -211,13 +213,11 @@ pipeline actually driving video calls today.</p>
     and AWB fixes from the <a href="../">project page</a> applied.</figcaption>
   </figure>
   <figure>
-    <div class="lbl pending">libcamera, hardware ISP</div>
-    <div class="placeholder">No image yet.<br><code>PipelineHandlerIPU7</code> enumerates and
-    configures the real camera, but capture needs the out-of-process <code>ipa_ipu7</code> IPA
-    module, not built yet.</div>
+    <div class="lbl hwlc">libcamera, hardware ISP</div>
+    <img src="images/libcamera-hwisp.jpg" alt="libcamera output via PipelineHandlerIPU7, processed by the IPU7 hardware ISP">
     <figcaption>IMX471 &rarr; IPU7 hardware ISP (PSYS) &rarr; libcamera's own
-    <code>PipelineHandlerIPU7</code>. Goal: hardware-ISP quality without GStreamer in the
-    loop.</figcaption>
+    <code>PipelineHandlerIPU7</code>, driving the out-of-process <code>ipa_ipu7</code> IPA module
+    &mdash; hardware-ISP quality without GStreamer in the loop.</figcaption>
   </figure>
 </div>
 
@@ -242,15 +242,13 @@ pipeline actually driving video calls today.</p>
 </div>
 
 <div class="card doc">
-  <h3>libcamera, hardware ISP <span style="color:var(--muted);font-weight:400">&mdash; in progress</span></h3>
+  <h3>libcamera, hardware ISP <span style="color:var(--muted);font-weight:400">&mdash; real capture, 2026-12-18</span></h3>
   <p>A <code>PipelineHandlerIPU7</code>, ported from Intel's own (unmerged) libcamera
-  integration, linked against the same fixed HAL code as the GStreamer path above. As of
-  2026-12-18 it registers the real camera and validates stream configuration against actual
-  hardware for the first time &mdash; <code>cam --list</code> and <code>configure()</code> both
-  succeed. Actual capture still needs the separate, out-of-process <code>ipa_ipu7</code> IPA
-  module; without it, <code>cam --capture</code> currently segfaults
-  (<code>sIPAClient is nullptr</code>) rather than producing a frame. That's the next phase of
-  work, tracked in the fork linked below.</p>
+  integration, linked against the same fixed HAL code as the GStreamer path above, driving the
+  real out-of-process <code>ipa_ipu7</code> IPA module (not an in-process shortcut: genuine AIQ
+  calls running in a separate thread/process via libcamera's own IPA proxy mechanism). As of
+  2026-12-18, <code>cam --capture</code> produces real, correctly-sized NV12 frames end to end
+  &mdash; the image above is one of them, after letting AE/AWB converge.</p>
 </div>
 
 <h2>What it took to get the hardware-ISP path running at all</h2>
@@ -272,12 +270,48 @@ them for the GStreamer path also unblocked the libcamera one:</p>
   aborting capture on every frame tick. Fixed with a guard for non-CRL sensors.</li>
 </ul>
 
+<h2>What it took to get libcamera's own hardware-ISP capture working</h2>
+<p>Four more blockers, specific to <code>PipelineHandlerIPU7</code> itself &mdash; the GStreamer
+path never hits any of these, since <code>icamerasrc</code> never goes through libcamera's
+<code>FrameBuffer</code>/dma-buf model at all:</p>
+<ul>
+  <li><strong>Heap corruption from a build-flag mismatch.</strong> <code>LINUX_PRIVACY_MODE</code>
+  changes the in-memory layout of several HAL classes (e.g. <code>CameraStream</code>'s
+  <code>mBufferInProcessing</code> is a <code>vector</code> or a plain <code>int</code>
+  depending on it). CMake (which builds the core HAL static library) defines it by default;
+  the Meson build of the pipeline handler itself didn't &mdash; two translation units with two
+  different views of the same class's size, linked into one binary. Manifested as a
+  nondeterministic <code>malloc(): unaligned tcache chunk detected</code>, tracked down with
+  gdb and valgrind to an exact "N bytes past a 192-byte block" overwrite in
+  <code>CameraStream</code>'s constructor. Fixed by passing the same define to both builds.</li>
+  <li><strong><code>exportFrameBuffers()</code> was an unimplemented stub.</strong> It returned
+  success without exporting anything, so <code>cam</code> silently computed zero usable buffers
+  and never queued a single request &mdash; the HAL's own <code>RequestThread</code> sat
+  reporting "0 requests processing" forever, with no crash and no error, because nothing told it
+  otherwise.</li>
+  <li><strong>PSYS output buffers can't self-export.</strong> The obvious fix &mdash; export a
+  buffer from the stream's own V4L2 device, like a raw capture device can &mdash; doesn't work
+  here: <code>BufferQueue::allocateMemory()</code>, which <code>ProcessingUnit</code> inherits
+  unmodified, is a deliberate stub that always fails ("Not support this function in Psys and
+  SWProcessor"). Buffers are instead allocated from the kernel's <code>dma_heap</code> directly
+  and handed to the HAL as <code>V4L2_MEMORY_DMABUF</code> at queue time, which it already
+  expected. Needed its own udev rule, now bundled alongside the PSYS one.</li>
+  <li><strong>Completed frames reported <code>bytesused: 0</code>.</strong> Requests were
+  completing, but <code>FrameBuffer</code>'s metadata (status, sequence, per-plane bytesused) was
+  never populated before signalling completion, so every captured frame looked empty to the
+  application even though real data had landed in the buffer. Fixed by copying the HAL's own
+  per-buffer sequence/timestamp into <code>FrameMetadata</code> before calling
+  <code>completeBuffer()</code>, matching the pattern real upstream pipeline handlers use.</li>
+</ul>
+
 <footer>
-  <p><b>How this was made.</b> Both real captures taken 2026-12-18, same room, same lighting:
-  the GStreamer/hardware-ISP frame via <code>gst-launch-1.0 icamerasrc</code> after
+  <p><b>How this was made.</b> All three real captures taken 2026-12-18, same room, same
+  lighting: the GStreamer/hardware-ISP frame via <code>gst-launch-1.0 icamerasrc</code> after
   auto-exposure convergence, the libcamera/software-ISP frame via <code>cam --capture</code>
   against the system's installed <code>libcamera-0.7.2-6.lsc5</code> (the lens-shading and AWB
-  patches from the project page applied). No crop, rotation or color grading applied to either
+  patches from the project page applied), and the libcamera/hardware-ISP frame via
+  <code>cam --capture</code> against the <code>PipelineHandlerIPU7</code> build described above,
+  also after AE/AWB convergence. No crop, rotation or color grading applied to any of them
   beyond resizing for the web.</p>
   <p><b>Where to go next.</b>
   <a href="../">Project overview</a> &middot;
